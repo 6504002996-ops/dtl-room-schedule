@@ -1,0 +1,1653 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบเช็คห้องเรียนและตารางการใช้ห้อง — ภาควิชาเทคโนโลยีการศึกษา (2/2569)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt & Sarabun -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Firebase Compat SDK (ทำงานได้ทั้งเปิดไฟล์ตรง ๆ file:// และบนโฮสต์ https://) -->
+    <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore-compat.js"></script>
+    <datalist id="saved-course-options"></datalist>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Sarabun', 'sans-serif'],
+                        heading: ['Prompt', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            800: '#1e40af',
+                            900: '#1e3a8a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background-color: #f8fafc;
+        }
+        h1, h2, h3, h4, .font-heading {
+            font-family: 'Prompt', sans-serif;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .toast-enter {
+            animation: slideInRight 0.3s ease-out forwards;
+        }
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Header Section -->
+    <header class="bg-gradient-to-r from-brand-900 via-brand-800 to-indigo-900 text-white shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div class="flex items-start sm:items-center gap-3.5">
+                    <div class="bg-white/15 p-3 rounded-2xl backdrop-blur-sm border border-white/20 shrink-0">
+                        <i data-lucide="building-2" class="w-7 h-7 text-amber-300"></i>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="bg-amber-400/20 text-amber-200 border border-amber-300/30 text-xs font-heading font-medium px-2.5 py-0.5 rounded-full">
+                                ภาคเรียนที่ 2/2569
+                            </span>
+                            <span class="text-xs text-blue-200">ข้อมูล ณ วันที่ 25 ตุลาคม 2569</span>
+                            <span id="firebase-sync-badge" class="text-[11px] bg-amber-400/20 text-amber-200 border border-amber-300/30 px-2.5 py-0.5 rounded-full font-medium">
+                                Firebase: กำลังเชื่อมต่อ...
+                            </span>
+                        </div>
+                        <h1 class="text-lg sm:text-xl lg:text-2xl font-bold mt-1 tracking-tight leading-snug">
+                            ระบบเช็คห้องเรียนและตารางการใช้ห้อง
+                        </h1>
+                        <p class="text-sm text-blue-100 font-light">ภาควิชาเทคโนโลยีการศึกษา (อาคาร NCB และห้องเรียนเครือข่าย)</p>
+                    </div>
+                </div>
+
+                <!-- Live Clock & Quick Status Button -->
+                <div class="flex items-center justify-between md:justify-end gap-3 bg-white/10 px-4 py-2.5 rounded-xl border border-white/15 backdrop-blur-sm">
+                    <div class="text-left md:text-right">
+                        <div id="live-date" class="text-xs text-blue-200">กำลังโหลดวันที่...</div>
+                        <div id="live-clock" class="text-lg sm:text-xl font-heading font-bold text-white tabular-nums tracking-wide">--:--:-- น.</div>
+                    </div>
+                    <button onclick="checkCurrentRealTime()" class="bg-amber-400 hover:bg-amber-300 text-slate-900 font-heading font-semibold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl shadow transition flex items-center gap-1.5 shrink-0 cursor-pointer" title="ซิงก์วันและช่วงเวลาตามเวลาปัจจุบันทันที">
+                        <i data-lucide="clock" class="w-4 h-4"></i>
+                        <span>เช็คตอนนี้</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Summary Cards -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <!-- Total Rooms -->
+            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm text-slate-500 font-medium">ห้องเรียนในระบบ</p>
+                    <p id="stat-total" class="text-2xl sm:text-3xl font-heading font-bold text-slate-800 mt-1">5 <span class="text-sm font-normal text-slate-400">ห้องหลัก</span></p>
+                    <p class="text-xs text-slate-400 mt-0.5">NCB 206 – 209, 208/1</p>
+                </div>
+                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-blue-50 text-brand-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="door-open" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- Available Rooms -->
+            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-emerald-200/80 flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm text-emerald-700 font-medium">ห้องว่าง (ช่วงที่เลือก)</p>
+                    <p id="stat-available" class="text-2xl sm:text-3xl font-heading font-bold text-emerald-600 mt-1">-</p>
+                    <p id="stat-selected-label" class="text-xs text-emerald-600/80 mt-0.5 truncate max-w-[140px]">-</p>
+                </div>
+                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- Occupied Rooms -->
+            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-rose-200/80 flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm text-rose-700 font-medium">มีเรียน / จองใช้งาน</p>
+                    <p id="stat-occupied" class="text-2xl sm:text-3xl font-heading font-bold text-rose-600 mt-1">-</p>
+                    <p id="stat-extra-rooms" class="text-xs text-rose-600/80 mt-0.5">รวมห้องนอกตึก (ถ้ามี)</p>
+                </div>
+                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <!-- Total Weekly Classes -->
+            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm text-slate-500 font-medium">คาบเรียนทั้งหมด/สัปดาห์</p>
+                    <p id="stat-total-classes" class="text-2xl sm:text-3xl font-heading font-bold text-indigo-600 mt-1">-</p>
+                    <p class="text-xs text-slate-400 mt-0.5">อัปเดตเรียลไทม์</p>
+                </div>
+                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="calendar-days" class="w-6 h-6"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Navigation Tabs -->
+        <nav class="bg-white p-1.5 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col sm:flex-row gap-1.5">
+            <button onclick="switchTab('grid')" id="tab-btn-grid" class="tab-btn flex-1 py-2.5 px-4 rounded-xl font-heading font-medium text-sm flex items-center justify-center gap-2 transition cursor-pointer bg-brand-600 text-white shadow-sm">
+                <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                <span>1. เช็คสถานะห้องแบบการ์ด</span>
+            </button>
+            <button onclick="switchTab('matrix')" id="tab-btn-matrix" class="tab-btn flex-1 py-2.5 px-4 rounded-xl font-heading font-medium text-sm flex items-center justify-center gap-2 transition cursor-pointer text-slate-600 hover:bg-slate-100">
+                <i data-lucide="table" class="w-4 h-4"></i>
+                <span>2. ตารางรวมทั้งสัปดาห์ (Matrix)</span>
+            </button>
+            <button onclick="switchTab('admin')" id="tab-btn-admin" class="tab-btn flex-1 py-2.5 px-4 rounded-xl font-heading font-medium text-sm flex items-center justify-center gap-2 transition cursor-pointer text-slate-600 hover:bg-slate-100">
+                <i data-lucide="settings-2" class="w-4 h-4"></i>
+                <span>3. จัดการข้อมูลตาราง (Admin)</span>
+            </button>
+        </nav>
+
+        <!-- ==================== VIEW 1: ROOM STATUS GRID ==================== -->
+        <section id="view-grid" class="space-y-5">
+            <div class="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+                <div><p class="font-heading font-semibold text-sm text-slate-800">หมายเหตุประจำห้อง</p><p class="text-xs text-slate-500">เจ้าหน้าที่เท่านั้นที่แก้ไขได้ และระบบล้างหมายเหตุอัตโนมัติเมื่อครบ 7 วัน</p></div>
+                <div class="flex items-center gap-2"><span id="staff-login-status" class="text-xs text-slate-500">โหมดผู้เข้าชม</span><button id="staff-login-button" onclick="toggleStaffLogin()" class="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold cursor-pointer">เข้าสู่ระบบเจ้าหน้าที่</button></div>
+            </div>
+            <!-- Filter Control Bar -->
+            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <!-- Day Selector -->
+                    <div class="space-y-1.5">
+                        <label class="text-xs font-heading font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                            <i data-lucide="calendar" class="w-3.5 h-3.5 text-brand-600"></i> เลือกวัน (จันทร์ – ศุกร์)
+                        </label>
+                        <div id="day-selector-group" class="flex flex-wrap gap-1.5"></div>
+                    </div>
+
+                    <!-- Time Slot Selector -->
+                    <div class="space-y-1.5">
+                        <label class="text-xs font-heading font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                            <i data-lucide="clock" class="w-3.5 h-3.5 text-brand-600"></i> เลือกช่วงเวลาเรียน
+                        </label>
+                        <div id="time-selector-group" class="flex flex-wrap gap-1.5"></div>
+                    </div>
+                </div>
+
+                <!-- Active Banner Info -->
+                <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <div class="flex items-center gap-2">
+                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-brand-600 animate-pulse"></span>
+                        <span class="text-slate-600">กำลังแสดงสถานะห้องประจำ:</span>
+                        <span id="current-selection-badge" class="font-heading font-bold text-brand-800 bg-brand-50 px-3 py-0.5 rounded-lg border border-brand-200">
+                            วันจันทร์ | 09.30–11.20 น.
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-3 text-xs text-slate-500">
+                        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span> ห้องว่าง</span>
+                        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-rose-500 inline-block"></span> มีการเรียนการสอน</span>
+                        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-amber-500 inline-block"></span> จองชั่วคราว</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Rooms Grid (NCB 206 - 208/1) -->
+            <div>
+                <h2 class="text-base sm:text-lg font-heading font-bold text-slate-800 mb-3 flex items-center gap-2">
+                    <i data-lucide="building" class="w-5 h-5 text-brand-600"></i>
+                    <span>ห้องเรียนหลัก อาคาร NCB</span>
+                </h2>
+                <div id="rooms-card-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            </div>
+
+            <!-- Extra / External Rooms Section -->
+            <div id="extra-rooms-section" class="hidden">
+                <h2 class="text-base sm:text-lg font-heading font-bold text-slate-800 mb-3 flex items-center gap-2">
+                    <i data-lucide="map-pin" class="w-5 h-5 text-indigo-600"></i>
+                    <span>ห้องเรียนเครือข่าย / ห้องพิเศษ (ที่มีเรียนในช่วงเวลานี้)</span>
+                </h2>
+                <div id="extra-rooms-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            </div>
+        </section>
+
+        <!-- ==================== VIEW 2: FULL TIMETABLE MATRIX ==================== -->
+        <section id="view-matrix" class="hidden space-y-4">
+            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="matrix-search" oninput="renderMatrix()" placeholder="ค้นหารหัสวิชา (เช่น ECT 2001, OTL), ชื่ออาจารย์ (เช่น อัญชลี, บุษกร)..." class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition">
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="matrix-day-filter" onchange="renderMatrix()" class="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <option value="ALL">ทุกวัน (จันทร์ - ศุกร์)</option>
+                        <option value="จันทร์">วันจันทร์</option>
+                        <option value="อังคาร">วันอังคาร</option>
+                        <option value="พุธ">วันพุธ</option>
+                        <option value="พฤหัสบดี">วันพฤหัสบดี</option>
+                        <option value="ศุกร์">วันศุกร์</option>
+                    </select>
+                    <select id="matrix-room-filter" onchange="renderMatrix()" class="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <option value="ALL">ทุกห้องเรียน</option>
+                        <option value="NCB 206">NCB 206</option>
+                        <option value="NCB 207">NCB 207</option>
+                        <option value="NCB 208">NCB 208</option>
+                        <option value="NCB 209">NCB 209</option>
+                        <option value="NCB 208/1">NCB 208/1</option>
+                        <option value="OTHER">ห้องอื่นๆ (KLB 301 / โรงเรียนสาธิตมหาวิทยาลัยรามคำแหง (ฝ่ายมัธยม) ตึก DS1 ชั้น5)</option>
+                    </select>
+                    <button onclick="resetMatrixFilters()" class="px-3.5 py-2.5 text-sm text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer">
+                        ล้างตัวกรอง
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                <div class="overflow-x-auto custom-scrollbar">
+                    <table class="w-full border-collapse text-left min-w-[1100px]">
+                        <thead>
+                            <tr class="bg-slate-800 text-white text-xs font-heading">
+                                <th class="p-3 border border-slate-700 w-24 text-center sticky left-0 bg-slate-800 z-10">วัน / เวลา</th>
+                                <th colspan="5" class="p-2.5 border border-slate-700 text-center bg-slate-800">07.30 – 09.20 น.</th>
+                                <th colspan="5" class="p-2.5 border border-slate-700 text-center bg-slate-900">09.30 – 11.20 น.</th>
+                                <th colspan="5" class="p-2.5 border border-slate-700 text-center bg-slate-800">11.30 – 13.20 น.</th>
+                                <th colspan="5" class="p-2.5 border border-slate-700 text-center bg-slate-900">13.30 – 15.20 น.</th>
+                                <th colspan="3" class="p-2.5 border border-slate-700 text-center bg-slate-800">15.30 – 17.20 น.</th>
+                            </tr>
+                            <tr id="matrix-room-subheader" class="bg-slate-100 text-slate-700 text-[11px] font-heading font-semibold"></tr>
+                        </thead>
+                        <tbody id="matrix-tbody" class="divide-y divide-slate-200 text-xs"></tbody>
+                    </table>
+                </div>
+                <div class="bg-slate-50 px-4 py-3 border-t border-slate-200 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
+                    <span>* คลิกที่ช่องใดก็ได้ในตารางเพื่อแก้ไขหรือเพิ่มรายวิชาได้ทันที</span>
+                    <span>เลื่อนแนวนอนเพื่อดูช่วงเวลา 07.30 – 17.20 น.</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== VIEW 3: SCHEDULE MANAGER (ADMIN) ==================== -->
+        <section id="view-admin" class="hidden space-y-5">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                <!-- Left Column: Add / Edit Form -->
+                <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 lg:col-span-1 h-fit">
+                    <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+                        <h3 id="form-title" class="font-heading font-bold text-base text-slate-800 flex items-center gap-2">
+                            <i data-lucide="plus-circle" class="w-5 h-5 text-brand-600"></i>
+                            <span>เพิ่ม / แก้ไขข้อมูลการใช้ห้อง</span>
+                        </h3>
+                        <button onclick="resetAdminForm()" class="text-xs text-slate-500 hover:text-brand-600 underline cursor-pointer">เคลียร์ฟอร์ม</button>
+                    </div>
+
+                    <form id="schedule-form" onsubmit="handleSaveSchedule(event)" class="space-y-3.5">
+                        <input type="hidden" id="edit-id" value="">
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">วัน *</label>
+                                <select id="form-day" required class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                                    <option value="จันทร์">จันทร์</option>
+                                    <option value="อังคาร">อังคาร</option>
+                                    <option value="พุธ">พุธ</option>
+                                    <option value="พฤหัสบดี">พฤหัสบดี</option>
+                                    <option value="ศุกร์">ศุกร์</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">ช่วงเวลา *</label>
+                                <select id="form-time" required class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                                    <option value="07.30-09.20">07.30–09.20 น.</option>
+                                    <option value="09.30-11.20">09.30–11.20 น.</option>
+                                    <option value="11.30-13.20">11.30–13.20 น.</option>
+                                    <option value="13.30-15.20">13.30–15.20 น.</option>
+                                    <option value="15.30-17.20">15.30–17.20 น.</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">ห้องเรียน *</label>
+                                <select id="form-room" onchange="toggleCustomRoomInput()" required class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                                    <option value="NCB 206">NCB 206</option>
+                                    <option value="NCB 207">NCB 207</option>
+                                    <option value="NCB 208">NCB 208</option>
+                                    <option value="NCB 209">NCB 209</option>
+                                    <option value="NCB 208/1">NCB 208/1</option>
+                                    <option value="KLB 301">KLB 301</option>
+                                    <option value="DS1 ชั้น 5">DS1 ชั้น 5</option>
+                                    <option value="CUSTOM">ระบุห้องอื่นเอง...</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">ประเภทสถานะ *</label>
+                                <select id="form-type" required class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                                    <option value="regular">ตารางเรียนปกติ</option>
+                                    <option value="temp">จองใช้งานชั่วคราว</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div id="custom-room-wrapper" class="hidden">
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">ระบุชื่อห้องเรียน</label>
+                            <input type="text" id="form-custom-room" placeholder="เช่น NCB 301 หรือ ห้องประชุม" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">รหัสวิชา / ชื่อกิจกรรม *</label>
+                            <input type="text" id="form-course" list="saved-course-options" required placeholder="เลือกวิชาที่บันทึกไว้ หรือพิมพ์ชื่อวิชาเอง" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">อาจารย์ผู้สอน / ผู้รับผิดชอบ *</label>
+                            <input type="text" id="form-instructor" required placeholder="เช่น รศ.ดร.บุษกร, อ.กิตติพันธ์" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุเพิ่มเติม (ถ้ามี)</label>
+                            <textarea id="form-note" rows="2" placeholder="พิมพ์หมายเหตุเพิ่มเติมได้หลายบรรทัด (กด Enter เพื่อขึ้นบรรทัดใหม่)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none resize-y"></textarea>
+                        </div>
+
+                        <button type="submit" class="w-full py-2.5 px-4 bg-brand-600 hover:bg-brand-700 text-white font-heading font-semibold text-sm rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+                            <i data-lucide="save" class="w-4 h-4"></i>
+                            <span>บันทึกข้อมูลลงตาราง</span>
+                        </button>
+                    </form>
+
+                    <!-- Saved course catalogue -->
+                    <div class="mt-5 pt-4 border-t border-slate-200 space-y-3">
+                        <div>
+                            <h4 class="font-heading font-bold text-sm text-slate-800">คลังรายวิชาหลักสูตร</h4>
+                            <p class="text-xs text-slate-500 mt-1">ผู้ดูแลบันทึกรหัสวิชาและชื่อวิชาไว้ เพื่อเลือกใช้ในตารางครั้งต่อไปได้</p>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input type="text" id="catalog-course-code" placeholder="รหัสวิชา เช่น DTL 2902" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <input type="text" id="catalog-course-name" placeholder="ชื่อรายวิชา" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        </div>
+                        <button type="button" onclick="saveCourseToCatalog()" class="w-full py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl cursor-pointer">บันทึกรายวิชาเข้าคลัง</button>
+                        <div id="course-catalog-list" class="space-y-2"></div>
+                    </div>
+
+                    <!-- Data Backup / Reset Tools -->
+                    <div class="mt-6 pt-4 border-t border-slate-200 space-y-2.5">
+                        <p class="text-xs font-heading font-semibold text-slate-500 uppercase">จัดการฐานข้อมูล (Firestore + LocalStorage)</p>
+                        <button onclick="forceSyncNow()" class="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
+                            <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> ส่งข้อมูลขึ้น Firebase ทันที
+                        </button>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="exportDataJSON()" class="py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="download" class="w-3.5 h-3.5"></i> Export JSON
+                            </button>
+                            <button onclick="exportDataCSV()" class="py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
+                                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export CSV
+                            </button>
+                        </div>
+                        <label class="w-full py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer border border-indigo-200/60">
+                            <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import ไฟล์ JSON
+                            <input type="file" accept=".json" onchange="importDataJSON(event)" class="hidden">
+                        </label>
+                        <button onclick="openResetConfirmModal()" class="w-full py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer border border-rose-200/60">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> รีเซ็ตกลับเป็นค่าเริ่มต้น (2/2569)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right Column: List of Scheduled Entries -->
+                <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 lg:col-span-2 flex flex-col">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-100">
+                        <div>
+                            <h3 class="font-heading font-bold text-base text-slate-800">รายการตารางสอนทั้งหมดในระบบ</h3>
+                            <p class="text-xs text-slate-500">ซิงก์อัตโนมัติกับ Firebase Firestore และสำรองไว้ในเบราว์เซอร์</p>
+                        </div>
+                        <div class="relative w-full sm:w-64">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="admin-search" oninput="renderAdminList()" placeholder="กรองรายการ..." class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto flex-1 custom-scrollbar">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-200 text-xs font-heading text-slate-500 bg-slate-50">
+                                    <th class="py-2.5 px-3 rounded-tl-lg">วัน / เวลา</th>
+                                    <th class="py-2.5 px-3">ห้อง</th>
+                                    <th class="py-2.5 px-3">กระบวนวิชา</th>
+                                    <th class="py-2.5 px-3">อาจารย์ผู้สอน</th>
+                                    <th class="py-2.5 px-3 text-right rounded-tr-lg">จัดการ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-list-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Quick Temporary Booking Modal -->
+    <div id="quick-book-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="font-heading font-bold text-lg text-slate-800 flex items-center gap-2">
+                    <i data-lucide="calendar-plus" class="w-5 h-5 text-amber-500"></i>
+                    <span>จองใช้ห้องชั่วคราว</span>
+                </h3>
+                <button onclick="closeQuickBookModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 space-y-1">
+                <div><strong>ห้องที่เลือก:</strong> <span id="qb-room-display" class="font-bold"></span></div>
+                <div><strong>วันและเวลา:</strong> <span id="qb-slot-display"></span></div>
+            </div>
+            <form onsubmit="submitQuickBook(event)" class="space-y-3">
+                <input type="hidden" id="qb-room">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">วัตถุประสงค์ / ชื่อวิชาชดเชย *</label>
+                    <input type="text" id="qb-course" list="saved-course-options" required placeholder="เลือกวิชาที่บันทึกไว้ หรือพิมพ์วัตถุประสงค์เอง" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่ออาจารย์ / ผู้ขอใช้ห้อง *</label>
+                    <input type="text" id="qb-instructor" required placeholder="ระบุชื่อผู้จอง" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeQuickBookModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">ยกเลิก</button>
+                    <button type="submit" class="px-4 py-2 text-sm font-heading font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-sm cursor-pointer">ยืนยันการจองห้อง</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Custom Reset Confirmation Modal -->
+    <div id="reset-confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 space-y-4">
+            <div class="flex items-center gap-3 text-rose-600">
+                <div class="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+                <h3 class="font-heading font-bold text-base text-slate-800">ยืนยันการรีเซ็ตข้อมูล?</h3>
+            </div>
+            <p class="text-sm text-slate-600 leading-relaxed">
+                การดำเนินการนี้จะลบการแก้ไขและการจองชั่วคราวทั้งหมด และกู้คืนข้อมูลตารางเรียน <strong>ภาคเรียนที่ 2/2569</strong> กลับเป็นค่าเริ่มต้นจากต้นฉบับ
+            </p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeResetConfirmModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">ยกเลิก</button>
+                <button onclick="confirmResetData()" class="px-4 py-2 text-sm font-heading font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-sm cursor-pointer">รีเซ็ตข้อมูลทันที</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 mt-10 py-5 text-center text-xs text-slate-500">
+        <div class="max-w-7xl mx-auto px-4">
+            ระบบเช็คห้องเรียนและตารางการใช้ห้อง • ภาควิชาเทคโนโลยีการศึกษา (ภาคเรียนที่ 2/2569) • ข้อมูลอ้างอิง ณ วันที่ 25 ตุลาคม 2569
+        </div>
+    </footer>
+
+    <!-- Application Logic -->
+    <script>
+        // ==========================================
+        // 0. FIREBASE INITIALIZATION (COMPAT SDK)
+        // ==========================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyC6in4nYbsMrXfTbs-YEZcdkQxIeTwuUhw",
+            authDomain: "dtl-friend.firebaseapp.com",
+            projectId: "dtl-friend",
+            storageBucket: "dtl-friend.firebasestorage.app",
+            messagingSenderId: "49626643991",
+            appId: "1:49626643991:web:326d07d93816e96a13a652",
+            measurementId: "G-JVBZ2HHYYL"
+        };
+
+        let db = null;
+        let scheduleDocRef = null;
+        try {
+            if (!firebase.apps.length) {
+                firebase.initializeApp(firebaseConfig);
+            }
+            db = firebase.firestore();
+            scheduleDocRef = db.collection("dtlRoomSchedule").doc("semester_2_2569");
+        } catch (err) {
+            console.error("Firebase init failed:", err);
+        }
+
+        // ==========================================
+        // 1. CONSTANTS & INITIAL DATASET (2/2569)
+        // ==========================================
+        const DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
+        const TIME_SLOTS = [
+            { id: '07.30-09.20', label: '07.30–09.20 น.', startMin: 7 * 60 + 30, endMin: 9 * 60 + 20 },
+            { id: '09.30-11.20', label: '09.30–11.20 น.', startMin: 9 * 60 + 30, endMin: 11 * 60 + 20 },
+            { id: '11.30-13.20', label: '11.30–13.20 น.', startMin: 11 * 60 + 30, endMin: 13 * 60 + 20 },
+            { id: '13.30-15.20', label: '13.30–15.20 น.', startMin: 13 * 60 + 30, endMin: 15 * 60 + 20 },
+            { id: '15.30-17.20', label: '15.30–17.20 น.', startMin: 15 * 60 + 30, endMin: 17 * 60 + 20 }
+        ];
+        const MAIN_ROOMS = ['NCB 206', 'NCB 207', 'NCB 208', 'NCB 209', 'NCB 208/1'];
+        const STORAGE_KEY = 'edtech_schedule_2569_v1';
+        const ROOM_NOTES_KEY = 'edtech_room_notes_2569_v1';
+        const COURSE_CATALOG_KEY = 'edtech_course_catalog_2569_v1';
+        let courseCatalog = [];
+        // เปลี่ยนรหัส PIN เจ้าหน้าที่ตรงบรรทัดนี้
+        const STAFF_PIN = '2469';
+        const ROOM_NOTE_TTL = 7 * 24 * 60 * 60 * 1000;
+        let roomNotes = {};
+        let isStaffLoggedIn = false;
+        let isApplyingRemoteSnapshot = false;
+
+        const INITIAL_SCHEDULE = [
+            // --- วันจันทร์ ---
+            { id: 'mon-1', day: 'จันทร์', time: '09.30-11.20', room: 'NCB 206', course: 'ECT 1301', instructor: 'อ.กิตติพันธ์', note: '', type: 'regular' },
+            { id: 'mon-2', day: 'จันทร์', time: '09.30-11.20', room: 'NCB 207', course: 'DTL 2201, ECT 2905', instructor: 'รศ.ดร.บุษกร', note: '', type: 'regular' },
+            { id: 'mon-3', day: 'จันทร์', time: '09.30-11.20', room: 'NCB 208', course: 'DTL 2902, ECT 3505', instructor: 'รศ.ดร.สยามน', note: '', type: 'regular' },
+            { id: 'mon-4', day: 'จันทร์', time: '11.30-13.20', room: 'NCB 207', course: 'ECT 3404', instructor: 'อ.กิตติพันธ์', note: '', type: 'regular' },
+            { id: 'mon-5', day: 'จันทร์', time: '11.30-13.20', room: 'NCB 208', course: 'DTL 3601, ECT 3702', instructor: 'รศ.ดร.สยามน', note: '', type: 'regular' },
+            { id: 'mon-6', day: 'จันทร์', time: '11.30-13.20', room: 'NCB 208/1', course: 'DTL 4701, ECT 4002', instructor: 'รศ.ดร.บุษกร', note: '', type: 'regular' },
+            { id: 'mon-7', day: 'จันทร์', time: '13.30-15.20', room: 'NCB 207', course: 'DTL 3409, ECT 3103', instructor: 'อ.กิตติพันธ์', note: '', type: 'regular' },
+
+            // --- วันอังคาร ---
+            { id: 'tue-1', day: 'อังคาร', time: '07.30-09.20', room: 'NCB 208', course: 'ECT 2001 (ตึก NCB 208)', instructor: 'ผศ.ดร.อัญชลี, อ.พิมพ์ชนก', note: '', type: 'regular' },
+            { id: 'tue-2', day: 'อังคาร', time: '09.30-11.20', room: 'NCB 207', course: 'DTL 2302, ECT 3602', instructor: 'ผศ.ดร.อัญชลี', note: '', type: 'regular' },
+            { id: 'tue-3', day: 'อังคาร', time: '09.30-11.20', room: 'NCB 208', course: 'DTL 3603', instructor: 'อ.กชกร', note: '', type: 'regular' },
+            { id: 'tue-4', day: 'อังคาร', time: '09.30-11.20', room: 'NCB 208/1', course: 'DTL 3402, ECT 3208', instructor: 'อ.พิมพ์ชนก', note: '', type: 'regular' },
+            { id: 'tue-5', day: 'อังคาร', time: '11.30-13.20', room: 'NCB 207', course: 'DTL 4302, ECT 4508', instructor: 'อ.พิมพ์ชนก', note: '', type: 'regular' },
+            { id: 'tue-6', day: 'อังคาร', time: '11.30-13.20', room: 'NCB 208', course: 'DTL 3302', instructor: 'ผศ.ดร.อัญชลี', note: '', type: 'regular' },
+            { id: 'tue-7', day: 'อังคาร', time: '11.30-13.20', room: 'NCB 208/1', course: 'DTL 3406', instructor: 'อ.ธิชพร', note: '', type: 'regular' },
+            { id: 'tue-8', day: 'อังคาร', time: '13.30-15.20', room: 'NCB 207', course: 'DTL 3501', instructor: 'อ.กชกร', note: '', type: 'regular' },
+            { id: 'tue-9', day: 'อังคาร', time: '13.30-15.20', room: 'NCB 208', course: 'DTL 2602, ECT 2102', instructor: 'อ.ธิชพร', note: '', type: 'regular' },
+            { id: 'tue-10', day: 'อังคาร', time: '13.30-15.20', room: 'NCB 208/1', course: 'DTL 3401, ECT 3107', instructor: 'อ.พิมพ์ชนก', note: '', type: 'regular' },
+
+            // --- วันพุธ ---
+            { id: 'wed-1', day: 'พุธ', time: '09.30-11.20', room: 'NCB 206', course: 'DTL 2304', instructor: 'รศ.ดร.ธนารักษ์', note: 'หมายเหตุลายมือ: ว.พิสิษฐ์', type: 'regular' },
+            { id: 'wed-2', day: 'พุธ', time: '09.30-11.20', room: 'NCB 207', course: 'ECT 3405', instructor: 'อ.กชกร', note: '', type: 'regular' },
+            { id: 'wed-3', day: 'พุธ', time: '09.30-11.20', room: 'NCB 208', course: 'DTL 3415', instructor: 'อ.พิมพ์ชนก', note: '', type: 'regular' },
+            { id: 'wed-4', day: 'พุธ', time: '09.30-11.20', room: 'NCB 208/1', course: 'ECT 2101', instructor: 'อ.ธิชพร', note: '', type: 'regular' },
+            { id: 'wed-5', day: 'พุธ', time: '11.30-13.20', room: 'NCB 207', course: 'DTL 2403, ECT 3304', instructor: 'ผศ.ดร.อัญชลี', note: '', type: 'regular' },
+            { id: 'wed-6', day: 'พุธ', time: '11.30-13.20', room: 'NCB 208', course: 'DTL 2401, ECT 2201', instructor: 'อ.ธิชพร', note: '', type: 'regular' },
+            { id: 'wed-7', day: 'พุธ', time: '11.30-13.20', room: 'NCB 208/1', course: 'DTL 2903', instructor: 'รศ.ดร.ธนารักษ์', note: '', type: 'regular' },
+            { id: 'wed-8', day: 'พุธ', time: '13.30-15.20', room: 'NCB 207', course: 'ECT 3207', instructor: 'ผศ.ดร.อัญชลี', note: '', type: 'regular' },
+            { id: 'wed-9', day: 'พุธ', time: '13.30-15.20', room: 'NCB 208', course: 'DTL 2001', instructor: 'รศ.ดร.ธนารักษ์', note: '', type: 'regular' },
+            { id: 'wed-10', day: 'พุธ', time: '13.30-15.20', room: 'NCB 208/1', course: 'DTL 2801', instructor: 'อ.กชกร', note: '', type: 'regular' },
+
+            // --- วันพฤหัสบดี ---
+            { id: 'thu-1', day: 'พฤหัสบดี', time: '09.30-11.20', room: 'NCB 207', course: 'DTL 4501', instructor: 'รศ.ดร.บุษกร', note: '', type: 'regular' },
+            { id: 'thu-2', day: 'พฤหัสบดี', time: '09.30-11.20', room: 'NCB 208', course: 'DTL 2301, ECT 2801', instructor: 'อ.กชกร', note: '', type: 'regular' },
+            { id: 'thu-3', day: 'พฤหัสบดี', time: '09.30-11.20', room: 'NCB 208/1', course: 'DTL 3602', instructor: 'รศ.ดร.ธนารักษ์', note: '', type: 'regular' },
+            { id: 'thu-4', day: 'พฤหัสบดี', time: '11.30-13.20', room: 'NCB 207', course: 'DTL 3801, ECT 2802', instructor: 'รศ.ดร.บุษกร', note: '', type: 'regular' },
+            { id: 'thu-5', day: 'พฤหัสบดี', time: '13.30-15.20', room: 'NCB 208', course: 'DTL 4801, ECT 4808 สัมมนาฯ (NCB 208)', instructor: 'ผศ.ดร.อัญชลี, อ.ธิชพร', note: '', type: 'regular' },
+            { id: 'thu-6', day: 'พฤหัสบดี', time: '13.30-15.20', room: 'NCB 207', course: 'DTL 4702 โครงงานฯ (NCB 207)', instructor: 'รศ.ดร.บุษกร, อ.กชกร', note: '', type: 'regular' },
+            { id: 'thu-7', day: 'พฤหัสบดี', time: '15.30-17.20', room: 'NCB 208', course: 'DTL 4801, ECT 4808 สัมมนาฯ (NCB 208)', instructor: 'รศ.ดร.ธนารักษ์, อ.กชกร', note: '', type: 'regular' },
+
+            // --- วันศุกร์ ---
+            { id: 'fri-1', day: 'ศุกร์', time: '09.30-11.20', room: 'NCB 207', course: 'DTL 2901, ECT 3302', instructor: 'อ.กิตติพันธ์', note: '', type: 'regular' },
+            { id: 'fri-2', day: 'ศุกร์', time: '09.30-11.20', room: 'NCB 208', course: 'DTL 2303, ECT 2502', instructor: 'รศ.ดร.สยามน', note: '', type: 'regular' },
+            { id: 'fri-3', day: 'ศุกร์', time: '09.30-11.20', room: 'KLB 301', course: 'EDU 1202 (ตึก KLB 301)', instructor: 'ผศ.ดร.อัญชลี, อ.ธิชพร, อ.พิมพ์ชนก, อ.กชกร', note: 'ห้องนอกอาคาร NCB', type: 'regular' },
+            { id: 'fri-4', day: 'ศุกร์', time: '11.30-13.20', room: 'NCB 207', course: 'DTL 3403, ECT 3403', instructor: 'อ.กิตติพันธ์', note: '', type: 'regular' },
+            { id: 'fri-5', day: 'ศุกร์', time: '11.30-13.20', room: 'NCB 208', course: 'DTL 3408, ECT 3110', instructor: 'รศ.ดร.สยามน', note: '', type: 'regular' },
+            { id: 'fri-6', day: 'ศุกร์', time: '11.30-13.20', room: 'โรงเรียนสาธิตมหาวิทยาลัยรามคำแหง (ฝ่ายมัธยม) ตึก DS1 ชั้น5', course: 'DTL 3407 (โรงเรียนสาธิตมหาวิทยาลัยรามคำแหง (ฝ่ายมัธยม) ตึก DS1 ชั้น5)', instructor: 'อ.หัตถวดี', note: 'ห้องนอกอาคาร NCB', type: 'regular' }
+        ];
+
+        // ==========================================
+        // 2. APPLICATION STATE & FIRESTORE SYNC
+        // ==========================================
+        let scheduleData = [];
+        let selectedDay = 'จันทร์';
+        let selectedTime = '09.30-11.20';
+        let activeTab = 'grid';
+
+        function setSyncBadge(text, state = 'ok') {
+            const el = document.getElementById('firebase-sync-badge');
+            if (!el) return;
+            const styles = {
+                ok: 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30',
+                warn: 'bg-amber-400/20 text-amber-200 border-amber-300/30',
+                err: 'bg-rose-400/20 text-rose-200 border-rose-300/30'
+            };
+            el.className = `text-[11px] border px-2.5 py-0.5 rounded-full font-medium ${styles[state] || styles.ok}`;
+            el.textContent = text;
+        }
+
+        async function pushStateToFirestore(notifyOnError = false) {
+            if (isApplyingRemoteSnapshot || !scheduleDocRef) return;
+            try {
+                await scheduleDocRef.set({
+                    status: 'active',
+                    scheduleData: scheduleData,
+                    roomNotes: roomNotes,
+                    courseCatalog: courseCatalog,
+                    updatedAt: new Date().toISOString()
+                }, { merge: true });
+                setSyncBadge('Firebase: ซิงก์เรียลไทม์แล้ว', 'ok');
+            } catch (err) {
+                console.error('Firestore write error:', err);
+                setSyncBadge('Firebase: ซิงก์ไม่สำเร็จ (' + (err.code || 'error') + ')', 'err');
+                if (notifyOnError) {
+                    showToast('ส่งข้อมูลขึ้น Firebase ไม่สำเร็จ: ' + err.message, 'error');
+                }
+            }
+        }
+
+        function forceSyncNow() {
+            if (!requireStaffAccess()) return;
+            pushStateToFirestore(true);
+            showToast('กำลังส่งข้อมูลทั้งหมดขึ้น Firebase Firestore...', 'info');
+        }
+
+        function subscribeFirestore() {
+            if (!scheduleDocRef) {
+                setSyncBadge('Firebase: โหลด SDK ไม่สำเร็จ', 'err');
+                return;
+            }
+            scheduleDocRef.onSnapshot((snapshot) => {
+                if (!snapshot.exists) {
+                    pushStateToFirestore(false);
+                    return;
+                }
+                const data = snapshot.data() || {};
+                // หากเอกสารเพิ่งสร้างและยังไม่มี scheduleData ให้ส่งข้อมูลเริ่มต้นขึ้น Firestore ทันที
+                if (!Array.isArray(data.scheduleData)) {
+                    pushStateToFirestore(false);
+                    return;
+                }
+
+                isApplyingRemoteSnapshot = true;
+                try {
+                    scheduleData = data.scheduleData;
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(scheduleData));
+
+                    if (data.roomNotes && typeof data.roomNotes === 'object') {
+                        roomNotes = normalizeRoomNotes(data.roomNotes);
+                        cleanupExpiredRoomNotes(false);
+                        localStorage.setItem(ROOM_NOTES_KEY, JSON.stringify(roomNotes));
+                    }
+                    if (Array.isArray(data.courseCatalog)) {
+                        courseCatalog = data.courseCatalog.filter(x => x && x.code && x.name);
+                        localStorage.setItem(COURSE_CATALOG_KEY, JSON.stringify(courseCatalog));
+                        renderCourseCatalog();
+                    }
+                    refreshAllViews();
+                    setSyncBadge('Firebase: ซิงก์เรียลไทม์แล้ว', 'ok');
+                } finally {
+                    isApplyingRemoteSnapshot = false;
+                }
+            }, (err) => {
+                console.error('Firestore listener error:', err);
+                setSyncBadge('Firebase: เชื่อมต่อไม่ได้ (' + (err.code || 'offline') + ')', 'err');
+            });
+        }
+
+        // ==========================================
+        // 3. INITIALIZATION & STORAGE
+        // ==========================================
+        function loadData() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        scheduleData = parsed;
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error('Error loading from localStorage:', e);
+            }
+            scheduleData = JSON.parse(JSON.stringify(INITIAL_SCHEDULE));
+            saveData(false);
+        }
+
+        function saveData(syncCloud = true) {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(scheduleData));
+            } catch (e) {
+                showToast('ไม่สามารถบันทึกข้อมูลลงเบราว์เซอร์ได้', 'error');
+            }
+            if (syncCloud) pushStateToFirestore(true);
+        }
+
+        function initApp() {
+            loadData();
+            loadRoomNotes();
+            loadCourseCatalog();
+            startLiveClock();
+            syncWithRealTime(false);
+            setInterval(() => {
+                cleanupExpiredRoomNotes(true);
+            }, 15000);
+            renderSelectors();
+            refreshAllViews();
+            subscribeFirestore();
+            lucide.createIcons();
+        }
+
+        // ==========================================
+        // 4. REAL-TIME CLOCK & SYNC
+        // ==========================================
+        function startLiveClock() {
+            const updateClock = () => {
+                const now = new Date();
+                const thaiDays = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+                const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+                
+                const dayName = thaiDays[now.getDay()];
+                const dateNum = now.getDate();
+                const monthName = thaiMonths[now.getMonth()];
+                const yearBE = now.getFullYear() + 543;
+                
+                const hh = String(now.getHours()).padStart(2, '0');
+                const mm = String(now.getMinutes()).padStart(2, '0');
+                const ss = String(now.getSeconds()).padStart(2, '0');
+
+                document.getElementById('live-date').textContent = `วัน${dayName}ที่ ${dateNum} ${monthName} ${yearBE}`;
+                document.getElementById('live-clock').textContent = `${hh}:${mm}:${ss} น.`;
+            };
+            updateClock();
+            setInterval(updateClock, 1000);
+        }
+
+        function syncWithRealTime(notify = true) {
+            const now = new Date();
+            const dayIdx = now.getDay();
+            const thaiDaysMap = { 1: 'จันทร์', 2: 'อังคาร', 3: 'พุธ', 4: 'พฤหัสบดี', 5: 'ศุกร์' };
+
+            if (thaiDaysMap[dayIdx]) {
+                selectedDay = thaiDaysMap[dayIdx];
+            } else {
+                selectedDay = 'จันทร์';
+            }
+
+            const currentMinutes = now.getHours() * 60 + now.getMinutes();
+            let matchedSlot = TIME_SLOTS[0].id;
+            if (thaiDaysMap[dayIdx]) {
+                const activeIndex = TIME_SLOTS.findIndex(slot => currentMinutes >= slot.startMin && currentMinutes <= slot.endMin);
+                if (activeIndex >= 0) matchedSlot = TIME_SLOTS[activeIndex].id;
+                else {
+                    const nextIndex = TIME_SLOTS.findIndex(slot => currentMinutes < slot.startMin);
+                    if (nextIndex >= 0) matchedSlot = TIME_SLOTS[nextIndex].id;
+                    else { selectedDay = DAYS[(DAYS.indexOf(selectedDay) + 1) % DAYS.length]; matchedSlot = TIME_SLOTS[0].id; }
+                }
+            }
+            selectedTime = matchedSlot;
+
+            if (notify) {
+                renderSelectors();
+                refreshAllViews();
+                if (!thaiDaysMap[dayIdx]) {
+                    showToast('วันนี้เป็นวันหยุดสุดสัปดาห์ ระบบแสดงตารางวันจันทร์ให้แทนครับ', 'info');
+                } else {
+                    showToast(`อัปเดตตามเวลาปัจจุบัน: วัน${selectedDay} (${selectedTime} น.)`, 'success');
+                }
+            }
+        }
+
+        function checkCurrentRealTime() {
+            switchTab('grid');
+            syncWithRealTime(true);
+        }
+
+        // ==========================================
+        // 5. NAVIGATION & SELECTORS
+        // ==========================================
+        function requireStaffAccess() {
+            if (isStaffLoggedIn) return true;
+            const pin = prompt('กรุณากรอกรหัส PIN เจ้าหน้าที่เพื่อจัดการข้อมูล');
+            if (pin === null) return false;
+            if (pin !== STAFF_PIN) { showToast('รหัส PIN ไม่ถูกต้อง ไม่สามารถเข้าจัดการข้อมูลได้', 'error'); return false; }
+            isStaffLoggedIn = true;
+            const status = document.getElementById('staff-login-status');
+            const button = document.getElementById('staff-login-button');
+            if (status) status.textContent = 'เข้าสู่ระบบเจ้าหน้าที่แล้ว';
+            if (button) { button.textContent = 'ออกจากระบบเจ้าหน้าที่'; button.className = 'px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer'; }
+            renderRoomCards();
+            return true;
+        }
+
+        function switchTab(tabName) {
+            if (tabName === 'admin' && !requireStaffAccess()) return;
+            activeTab = tabName;
+            ['grid', 'matrix', 'admin'].forEach(t => {
+                const viewEl = document.getElementById(`view-${t}`);
+                const btnEl = document.getElementById(`tab-btn-${t}`);
+                if (t === tabName) {
+                    viewEl.classList.remove('hidden');
+                    btnEl.classList.add('bg-brand-600', 'text-white', 'shadow-sm');
+                    btnEl.classList.remove('text-slate-600', 'hover:bg-slate-100');
+                } else {
+                    viewEl.classList.add('hidden');
+                    btnEl.classList.remove('bg-brand-600', 'text-white', 'shadow-sm');
+                    btnEl.classList.add('text-slate-600', 'hover:bg-slate-100');
+                }
+            });
+            refreshAllViews();
+            if (tabName === 'admin') renderCourseCatalog();
+        }
+
+        function renderSelectors() {
+            const dayContainer = document.getElementById('day-selector-group');
+            dayContainer.innerHTML = DAYS.map(day => {
+                const isActive = day === selectedDay;
+                return `
+                    <button onclick="selectDay('${day}')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-heading font-medium transition cursor-pointer ${
+                        isActive 
+                        ? 'bg-brand-600 text-white shadow-sm ring-2 ring-brand-600/20' 
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }">
+                        วัน${day}
+                    </button>
+                `;
+            }).join('');
+
+            const timeContainer = document.getElementById('time-selector-group');
+            timeContainer.innerHTML = TIME_SLOTS.map(slot => {
+                const isActive = slot.id === selectedTime;
+                return `
+                    <button onclick="selectTime('${slot.id}')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-heading font-medium transition cursor-pointer ${
+                        isActive 
+                        ? 'bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-600/20' 
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }">
+                        ${slot.label}
+                    </button>
+                `;
+            }).join('');
+
+            const slotObj = TIME_SLOTS.find(s => s.id === selectedTime);
+            document.getElementById('current-selection-badge').textContent = `วัน${selectedDay} | ${slotObj ? slotObj.label : selectedTime}`;
+        }
+
+        function selectDay(day) {
+            selectedDay = day;
+            renderSelectors();
+            refreshAllViews();
+        }
+
+        function selectTime(timeId) {
+            selectedTime = timeId;
+            renderSelectors();
+            refreshAllViews();
+        }
+
+        // ==========================================
+        // 6. VIEW 1: ROOM STATUS CARDS & SUMMARY
+        // ==========================================
+        function escapeNoteHtml(value) {
+            return String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        }
+        // แยกหมายเหตุตามห้อง + วัน + ช่วงเวลา ไม่ใช้ร่วมกันทั้งห้องอีกต่อไป
+        function getRoomNoteKey(room, day = selectedDay, time = selectedTime) {
+            return `${room}__${day}__${time}`;
+        }
+        function normalizeRoomNotes(notes) {
+            const normalized = { ...(notes || {}) };
+            // ย้ายหมายเหตุรูปแบบเดิม (ผูกกับชื่อห้องอย่างเดียว) ไปยังช่องที่กำลังเลือกอยู่
+            MAIN_ROOMS.forEach(room => {
+                if (normalized[room] && !normalized[getRoomNoteKey(room)]) {
+                    normalized[getRoomNoteKey(room)] = normalized[room];
+                    delete normalized[room];
+                }
+            });
+            return normalized;
+        }
+        function loadRoomNotes() {
+            try { roomNotes = normalizeRoomNotes(JSON.parse(localStorage.getItem(ROOM_NOTES_KEY) || '{}') || {}); } catch (_) { roomNotes = {}; }
+            localStorage.setItem(ROOM_NOTES_KEY, JSON.stringify(roomNotes));
+            cleanupExpiredRoomNotes(false);
+        }
+        function cleanupExpiredRoomNotes(syncCloud = true) {
+            const now = Date.now(); let changed = false;
+            Object.keys(roomNotes).forEach(room => {
+                if (!roomNotes[room] || !roomNotes[room].savedAt || now - roomNotes[room].savedAt >= ROOM_NOTE_TTL) { delete roomNotes[room]; changed = true; }
+            });
+            if (changed) {
+                localStorage.setItem(ROOM_NOTES_KEY, JSON.stringify(roomNotes));
+                if (syncCloud) pushStateToFirestore(false);
+            }
+        }
+        function toggleStaffLogin() {
+            if (isStaffLoggedIn) {
+                isStaffLoggedIn = false;
+                if (activeTab === 'admin') switchTab('grid');
+                showToast('ออกจากโหมดเจ้าหน้าที่แล้ว', 'info');
+            }
+            else {
+                const pin = prompt('กรุณากรอกรหัส PIN เจ้าหน้าที่'); if (pin === null) return;
+                if (pin !== STAFF_PIN) { showToast('รหัส PIN ไม่ถูกต้อง', 'error'); return; }
+                isStaffLoggedIn = true; showToast('เข้าสู่โหมดเจ้าหน้าที่แล้ว', 'success');
+            }
+            const status = document.getElementById('staff-login-status'), button = document.getElementById('staff-login-button');
+            if (status) status.textContent = isStaffLoggedIn ? 'เข้าสู่ระบบเจ้าหน้าที่แล้ว' : 'โหมดผู้เข้าชม';
+            if (button) { button.textContent = isStaffLoggedIn ? 'ออกจากระบบเจ้าหน้าที่' : 'เข้าสู่ระบบเจ้าหน้าที่'; button.className = isStaffLoggedIn ? 'px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer' : 'px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold cursor-pointer'; }
+            renderRoomCards(); lucide.createIcons();
+        }
+        function getLineLinks(note) {
+            const matches = String(note || '').match(/https?:\/\/[^\s<>"']+/gi) || [];
+            return [...new Set(matches)].filter(raw => {
+                try {
+                    const url = new URL(raw);
+                    return url.protocol === 'https:' && ['line.me', 'www.line.me', 'lin.ee', 'liff.line.me'].includes(url.hostname.toLowerCase());
+                } catch (_) { return false; }
+            });
+        }
+        function renderLineLinkButtons(note) {
+            return getLineLinks(note).map((url, index) => `<a href="${escapeNoteHtml(url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 mt-2 mr-2 px-3 py-1.5 rounded-lg bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-semibold transition"><i data-lucide="message-circle" class="w-3.5 h-3.5"></i>เปิด LINE${getLineLinks(note).length > 1 ? ` ${index + 1}` : ''}</a>`).join('');
+        }
+        function renderRoomNote(room) {
+            const noteKey = getRoomNoteKey(room);
+            const note = roomNotes[noteKey]?.text || '';
+            const safeRoom = escapeNoteHtml(room);
+            const id = 'room-note-' + room.replace(/[^a-zA-Z0-9]/g,'-');
+            if (isStaffLoggedIn) return `<div class="mt-4 pt-3 border-t border-slate-100 space-y-2"><label class="text-xs font-semibold text-slate-600">หมายเหตุเจ้าหน้าที่ (${selectedDay} ${selectedTime})</label><textarea id="${id}" rows="3" maxlength="1000" placeholder="พิมพ์หมายเหตุของ ${safeRoom} ในช่วงเวลานี้...\nหากต้องการแนบ LINE ให้วางลิงก์ https://line.me/... หรือ https://lin.ee/..." class="w-full text-sm p-2.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500">${escapeNoteHtml(note)}</textarea><p class="text-[11px] text-slate-400">หมายเหตุนี้แยกเฉพาะห้อง วัน และช่วงเวลาที่เลือก รองรับลิงก์ LINE</p><button type="button" onclick="saveRoomNote('${safeRoom}')" class="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold cursor-pointer">บันทึกหมายเหตุ</button></div>`;
+            return note ? `<div class="mt-4 pt-3 border-t border-slate-100"><p class="text-xs font-semibold text-slate-500 mb-1">หมายเหตุประจำห้อง (${selectedDay} ${selectedTime})</p><p class="text-sm text-slate-700 whitespace-pre-wrap break-words">${escapeNoteHtml(note)}</p>${renderLineLinkButtons(note)}</div>` : `<div class="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-400">ยังไม่มีหมายเหตุสำหรับช่วงเวลานี้</div>`;
+        }
+        function saveRoomNote(room) {
+            if (!isStaffLoggedIn) return showToast('เฉพาะเจ้าหน้าที่เท่านั้นที่บันทึกได้', 'error');
+            const field = document.getElementById('room-note-' + room.replace(/[^a-zA-Z0-9]/g,'-')); if (!field) return;
+            const noteKey = getRoomNoteKey(room);
+            const text = field.value.trim();
+            if (text) roomNotes[noteKey] = { text, savedAt: Date.now() }; else delete roomNotes[noteKey];
+            localStorage.setItem(ROOM_NOTES_KEY, JSON.stringify(roomNotes));
+            pushStateToFirestore(true);
+            showToast('บันทึกหมายเหตุของห้องและช่วงเวลานี้เรียบร้อย (หมดอายุใน 7 วัน)', 'success'); renderRoomCards(); lucide.createIcons();
+        }
+
+        function refreshAllViews() {
+            updateSummaryStats();
+            renderRoomCards();
+            renderMatrix();
+            renderAdminList();
+            lucide.createIcons();
+        }
+
+        function updateSummaryStats() {
+            const currentSlotEntries = scheduleData.filter(item => item.day === selectedDay && item.time === selectedTime);
+            const occupiedMainRooms = new Set(
+                currentSlotEntries.filter(item => MAIN_ROOMS.includes(item.room)).map(item => item.room)
+            );
+            const extraRoomEntries = currentSlotEntries.filter(item => !MAIN_ROOMS.includes(item.room));
+
+            const availableCount = MAIN_ROOMS.length - occupiedMainRooms.size;
+            const totalOccupiedCount = occupiedMainRooms.size + extraRoomEntries.length;
+
+            document.getElementById('stat-available').innerHTML = `${availableCount} <span class="text-sm font-normal text-emerald-600/70">ห้อง</span>`;
+            document.getElementById('stat-occupied').innerHTML = `${totalOccupiedCount} <span class="text-sm font-normal text-rose-600/70">ห้อง</span>`;
+            document.getElementById('stat-selected-label').textContent = `วัน${selectedDay} ${selectedTime}`;
+            document.getElementById('stat-extra-rooms').textContent = extraRoomEntries.length > 0 
+                ? `รวมห้องนอกตึก ${extraRoomEntries.length} ห้อง` 
+                : 'เฉพาะอาคาร NCB';
+            document.getElementById('stat-total-classes').innerHTML = `${scheduleData.length} <span class="text-sm font-normal text-slate-400">รายการ</span>`;
+        }
+
+        function renderRoomCards() {
+            const container = document.getElementById('rooms-card-container');
+            const currentSlotEntries = scheduleData.filter(item => item.day === selectedDay && item.time === selectedTime);
+
+            container.innerHTML = MAIN_ROOMS.map(room => {
+                const entries = currentSlotEntries.filter(item => item.room === room);
+                const isOccupied = entries.length > 0;
+                const isTemp = isOccupied && entries.every(e => e.type === 'temp');
+
+                if (!isOccupied) {
+                    return `
+                        <div class="bg-white rounded-2xl border-2 border-emerald-200 shadow-sm hover:shadow-md transition p-5 flex flex-col justify-between relative overflow-hidden">
+                            <div class="absolute top-0 right-0 bg-emerald-500 text-white text-[11px] font-heading font-semibold px-3 py-1 rounded-bl-xl flex items-center gap-1">
+                                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> ว่างพร้อมใช้งาน
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-heading font-bold text-sm border border-emerald-200">
+                                        NCB
+                                    </div>
+                                    <div>
+                                        <h3 class="font-heading font-bold text-lg text-slate-800">${room}</h3>
+                                        <p class="text-xs text-slate-400">ชั้น 2 อาคาร NCB</p>
+                                    </div>
+                                </div>
+                                <div class="mt-4 py-4 px-3 bg-emerald-50/60 rounded-xl border border-emerald-100 text-center">
+                                    <p class="text-sm font-medium text-emerald-800">ไม่มีตารางเรียนในช่วงเวลานี้</p>
+                                    <p class="text-xs text-emerald-600 mt-0.5">สามารถใช้จัดการเรียนการสอนชดเชยหรือประชุมได้</p>
+                                </div>
+                            </div>
+                            ${renderRoomNote(room)}
+                            <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                                <button onclick="openQuickBookModal('${room}')" class="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-heading font-semibold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer">
+                                    <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i> จองใช้ห้องชั่วคราว
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const badgeColor = isTemp ? 'bg-amber-500' : 'bg-rose-600';
+                    const borderColor = isTemp ? 'border-amber-200' : 'border-rose-200';
+                    const badgeText = isTemp ? 'จองใช้งานชั่วคราว' : 'มีเรียนตามตาราง';
+                    const iconBoxColor = isTemp ? 'bg-amber-50 text-amber-600 border-amber-200' : 'bg-rose-50 text-rose-600 border-rose-200';
+
+                    const detailsHtml = entries.map(e => `
+                        <div class="p-3 rounded-xl ${e.type === 'temp' ? 'bg-amber-50/70 border border-amber-200/80' : 'bg-rose-50/60 border border-rose-100'} space-y-1.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="font-heading font-bold text-sm text-slate-900 leading-snug">${e.course}</div>
+                                <button onclick="editScheduleItem('${e.id}')" class="text-slate-400 hover:text-brand-600 p-1 rounded-lg hover:bg-white transition shrink-0 cursor-pointer" title="แก้ไขรายการนี้">
+                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs text-slate-700">
+                                <i data-lucide="user-check" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
+                                <span>${e.instructor}</span>
+                            </div>
+                            ${e.note ? `
+                                <div class="flex items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md w-fit">
+                                    <i data-lucide="info" class="w-3 h-3 shrink-0"></i>
+                                    <span>${e.note}</span>
+                                </div>
+                            ` : ''}
+                            ${e.type === 'temp' ? `
+                                <div class="pt-1 flex justify-end">
+                                    <button onclick="deleteScheduleItem('${e.id}')" class="text-[11px] text-rose-600 hover:underline flex items-center gap-1 cursor-pointer">
+                                        <i data-lucide="trash-2" class="w-3 h-3"></i> ยกเลิกการจองชั่วคราว
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `).join('');
+
+                    return `
+                        <div class="bg-white rounded-2xl border-2 ${borderColor} shadow-sm p-5 flex flex-col justify-between relative overflow-hidden">
+                            <div class="absolute top-0 right-0 ${badgeColor} text-white text-[11px] font-heading font-semibold px-3 py-1 rounded-bl-xl flex items-center gap-1">
+                                <i data-lucide="lock" class="w-3.5 h-3.5"></i> ${badgeText}
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-10 h-10 rounded-xl ${iconBoxColor} flex items-center justify-center font-heading font-bold text-sm border">
+                                        NCB
+                                    </div>
+                                    <div>
+                                        <h3 class="font-heading font-bold text-lg text-slate-800">${room}</h3>
+                                        <p class="text-xs text-slate-400">ชั้น 2 อาคาร NCB</p>
+                                    </div>
+                                </div>
+                                <div class="mt-4 space-y-2">
+                                    ${detailsHtml}
+                                </div>
+                            </div>
+                            ${renderRoomNote(room)}
+                        </div>
+                    `;
+                }
+            }).join('');
+
+            const extraEntries = currentSlotEntries.filter(item => !MAIN_ROOMS.includes(item.room));
+            const extraSection = document.getElementById('extra-rooms-section');
+            const extraContainer = document.getElementById('extra-rooms-container');
+
+            if (extraEntries.length > 0) {
+                extraSection.classList.remove('hidden');
+                extraContainer.innerHTML = extraEntries.map(e => `
+                    <div class="bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 relative overflow-hidden">
+                        <div class="absolute top-0 right-0 bg-indigo-600 text-white text-[11px] font-heading font-semibold px-3 py-1 rounded-bl-xl">
+                            ห้องเรียนเครือข่าย
+                        </div>
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-heading font-bold text-xs border border-indigo-200">
+                                <i data-lucide="map-pin" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-heading font-bold text-lg text-slate-800">${e.room}</h3>
+                                <p class="text-xs text-slate-400">สถานที่เรียนภายนอก NCB</p>
+                            </div>
+                        </div>
+                        <div class="mt-4 p-3 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-1.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="font-heading font-bold text-sm text-slate-900">${e.course}</div>
+                                <button onclick="editScheduleItem('${e.id}')" class="text-slate-400 hover:text-brand-600 p-1 cursor-pointer">
+                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs text-slate-700">
+                                <i data-lucide="user-check" class="w-3.5 h-3.5 text-slate-500"></i>
+                                <span>${e.instructor}</span>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                extraSection.classList.add('hidden');
+            }
+        }
+
+        // ==========================================
+        // 7. VIEW 2: FULL TIMETABLE MATRIX
+        // ==========================================
+        function renderMatrix() {
+            const searchQuery = document.getElementById('matrix-search').value.trim().toLowerCase();
+            const dayFilter = document.getElementById('matrix-day-filter').value;
+            const roomFilter = document.getElementById('matrix-room-filter').value;
+
+            const slotColumns = [
+                { time: '07.30-09.20', rooms: ['NCB 206', 'NCB 207', 'NCB 208', 'NCB 209', 'NCB 208/1'] },
+                { time: '09.30-11.20', rooms: ['NCB 206', 'NCB 207', 'NCB 208', 'NCB 209', 'NCB 208/1'] },
+                { time: '11.30-13.20', rooms: ['NCB 206', 'NCB 207', 'NCB 208', 'NCB 209', 'NCB 208/1'] },
+                { time: '13.30-15.20', rooms: ['NCB 206', 'NCB 207', 'NCB 208', 'NCB 209', 'NCB 208/1'] },
+                { time: '15.30-17.20', rooms: ['NCB 207', 'NCB 208', 'NCB 209'] }
+            ];
+
+            const subheaderEl = document.getElementById('matrix-room-subheader');
+            let subheaderHtml = `<th class="p-2 border border-slate-300 text-center sticky left-0 bg-slate-200 z-10">ห้องเรียน</th>`;
+            slotColumns.forEach(group => {
+                group.rooms.forEach(r => {
+                    const isDimmed = roomFilter !== 'ALL' && roomFilter !== r;
+                    subheaderHtml += `<th class="p-2 border border-slate-300 text-center min-w-[115px] ${isDimmed ? 'opacity-30' : ''}">${r.replace('NCB ', '')}</th>`;
+                });
+            });
+            subheaderEl.innerHTML = subheaderHtml;
+
+            const tbodyEl = document.getElementById('matrix-tbody');
+            const filteredDays = dayFilter === 'ALL' ? DAYS : DAYS.filter(d => d === dayFilter);
+
+            tbodyEl.innerHTML = filteredDays.map(day => {
+                const dayExternalItems = scheduleData.filter(item => item.day === day && !MAIN_ROOMS.includes(item.room));
+                const externalBadges = dayExternalItems.map(ext => {
+                    const matchSearch = !searchQuery || ext.course.toLowerCase().includes(searchQuery) || ext.instructor.toLowerCase().includes(searchQuery) || ext.room.toLowerCase().includes(searchQuery);
+                    const matchRoom = roomFilter === 'ALL' || roomFilter === 'OTHER';
+                    if (!matchSearch || !matchRoom) return '';
+                    return `<div class="mt-1.5 p-1 bg-indigo-100 text-indigo-900 rounded text-[10px] border border-indigo-200 leading-tight">
+                        <strong>[${ext.time}] ${ext.room}:</strong> ${ext.course} (${ext.instructor})
+                    </div>`;
+                }).join('');
+
+                let rowCellsHtml = `
+                    <td class="p-3 border border-slate-200 font-heading font-bold text-slate-800 bg-slate-50 sticky left-0 z-10 align-top">
+                        <div class="text-sm">วัน${day}</div>
+                        ${externalBadges}
+                    </td>
+                `;
+
+                slotColumns.forEach(group => {
+                    group.rooms.forEach(room => {
+                        const cellEntries = scheduleData.filter(item => item.day === day && item.time === group.time && item.room === room);
+                        const isRoomFilteredOut = roomFilter !== 'ALL' && roomFilter !== room;
+
+                        if (cellEntries.length === 0) {
+                            rowCellsHtml += `
+                                <td onclick="quickAddFromMatrix('${day}', '${group.time}', '${room}')" class="p-2 border border-slate-200 text-center align-middle hover:bg-emerald-50/70 transition cursor-pointer group ${isRoomFilteredOut ? 'opacity-25 bg-slate-50' : ''}" title="คลิกเพื่อเพิ่มวิชาในช่องนี้">
+                                    <span class="text-[10px] text-slate-300 group-hover:text-emerald-600 font-medium">+ ว่าง</span>
+                                </td>
+                            `;
+                        } else {
+                            const contentHtml = cellEntries.map(entry => {
+                                const matchesSearch = !searchQuery || 
+                                    entry.course.toLowerCase().includes(searchQuery) || 
+                                    entry.instructor.toLowerCase().includes(searchQuery) ||
+                                    (entry.note && entry.note.toLowerCase().includes(searchQuery));
+
+                                const highlightClass = searchQuery && matchesSearch 
+                                    ? 'ring-2 ring-amber-400 bg-amber-50' 
+                                    : (entry.type === 'temp' ? 'bg-amber-50/80 border-amber-200' : 'bg-blue-50/70 border-blue-100');
+                                
+                                const dimClass = (searchQuery && !matchesSearch) || isRoomFilteredOut ? 'opacity-25' : '';
+
+                                return `
+                                    <div class="p-1.5 rounded-lg border ${highlightClass} ${dimClass} text-left space-y-0.5 mb-1 last:mb-0">
+                                        <div class="font-heading font-bold text-[11px] text-brand-900 leading-tight hover:underline">${entry.course}</div>
+                                        <div class="text-[10px] text-slate-600 leading-tight">${entry.instructor}</div>
+                                        ${entry.note ? `<div class="text-[9px] text-indigo-600 italic">${entry.note}</div>` : ''}
+                                    </div>
+                                `;
+                            }).join('');
+
+                            rowCellsHtml += `<td class="p-1.5 border border-slate-200 align-top ${isRoomFilteredOut ? 'bg-slate-50' : ''}">${contentHtml}</td>`;
+                        }
+                    });
+                });
+
+                return `<tr>${rowCellsHtml}</tr>`;
+            }).join('');
+        }
+
+        function resetMatrixFilters() {
+            document.getElementById('matrix-search').value = '';
+            document.getElementById('matrix-day-filter').value = 'ALL';
+            document.getElementById('matrix-room-filter').value = 'ALL';
+            renderMatrix();
+        }
+
+        // ==========================================
+        // 8. VIEW 3: ADMIN SCHEDULE MANAGER
+        // ==========================================
+        function toggleCustomRoomInput() {
+            const val = document.getElementById('form-room').value;
+            const wrapper = document.getElementById('custom-room-wrapper');
+            if (val === 'CUSTOM') {
+                wrapper.classList.remove('hidden');
+                document.getElementById('form-custom-room').required = true;
+            } else {
+                wrapper.classList.add('hidden');
+                document.getElementById('form-custom-room').required = false;
+            }
+        }
+
+        function loadCourseCatalog() {
+            try {
+                const stored = JSON.parse(localStorage.getItem(COURSE_CATALOG_KEY) || '[]');
+                courseCatalog = Array.isArray(stored) ? stored.filter(x => x && x.code && x.name) : [];
+            } catch (_) { courseCatalog = []; }
+            renderCourseCatalog();
+        }
+
+        function saveCourseCatalog() {
+            localStorage.setItem(COURSE_CATALOG_KEY, JSON.stringify(courseCatalog));
+            pushStateToFirestore(true);
+            renderCourseCatalog();
+        }
+
+        function renderCourseCatalog() {
+            const datalist = document.getElementById('saved-course-options');
+            if (datalist) datalist.innerHTML = courseCatalog.map(c => '<option value="' + escapeNoteHtml(c.code + ' - ' + c.name) + '"></option>').join('');
+            const list = document.getElementById('course-catalog-list');
+            if (!list) return;
+            if (!courseCatalog.length) {
+                list.innerHTML = '<p class="text-xs text-slate-400 text-center py-2">ยังไม่มีรายวิชาในคลัง เพิ่มรหัสและชื่อวิชาได้ด้านบน</p>';
+                return;
+            }
+            list.innerHTML = courseCatalog.map((c, i) => `
+                <div class="flex items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                    <div class="min-w-0"><div class="text-xs font-bold text-slate-800">${escapeNoteHtml(c.code)}</div><div class="text-xs text-slate-600 truncate">${escapeNoteHtml(c.name)}</div></div>
+                    <button type="button" onclick="removeCourseFromCatalog(${i})" class="shrink-0 text-xs text-rose-600 hover:bg-rose-50 px-2 py-1 rounded cursor-pointer" title="ลบรายวิชา">ลบ</button>
+                </div>`).join('');
+        }
+
+        function saveCourseToCatalog() {
+            if (!requireStaffAccess()) return;
+            const codeField = document.getElementById('catalog-course-code');
+            const nameField = document.getElementById('catalog-course-name');
+            const code = codeField.value.trim();
+            const name = nameField.value.trim();
+            if (!code || !name) { showToast('กรุณากรอกรหัสวิชาและชื่อรายวิชาให้ครบ', 'error'); return; }
+            const existing = courseCatalog.findIndex(c => c.code.toLowerCase() === code.toLowerCase());
+            if (existing >= 0) courseCatalog[existing] = { code, name };
+            else courseCatalog.push({ code, name });
+            courseCatalog.sort((a,b) => a.code.localeCompare(b.code, 'th'));
+            saveCourseCatalog();
+            codeField.value = ''; nameField.value = '';
+            showToast('บันทึกรายวิชาเข้าคลังแล้ว สามารถเลือกจากรายการได้', 'success');
+        }
+
+        function removeCourseFromCatalog(index) {
+            if (!requireStaffAccess()) return;
+            if (!Number.isInteger(index) || !courseCatalog[index]) return;
+            if (!confirm('ต้องการลบรายวิชานี้ออกจากคลังหรือไม่? (ไม่กระทบรายการตารางที่บันทึกไปแล้ว)')) return;
+            courseCatalog.splice(index, 1);
+            saveCourseCatalog();
+            showToast('ลบรายวิชาออกจากคลังแล้ว', 'success');
+        }
+
+        function handleSaveSchedule(e) {
+            e.preventDefault();
+            if (!requireStaffAccess()) return;
+            const editId = document.getElementById('edit-id').value;
+            const day = document.getElementById('form-day').value;
+            const time = document.getElementById('form-time').value;
+            const roomSelect = document.getElementById('form-room').value;
+            const room = roomSelect === 'CUSTOM' ? document.getElementById('form-custom-room').value.trim() : roomSelect;
+            const type = document.getElementById('form-type').value;
+            const course = document.getElementById('form-course').value.trim();
+            const instructor = document.getElementById('form-instructor').value.trim();
+            const note = document.getElementById('form-note').value.trim();
+
+            if (!room || !course || !instructor) return;
+
+            const conflict = scheduleData.find(item => item.day === day && item.time === time && item.room === room && item.id !== editId);
+            if (conflict) { showToast(`ห้อง ${room} มีตารางใช้งานแล้วในวัน${day} ช่วง ${time} น. ไม่สามารถเพิ่มรายการซ้ำได้`, 'error'); return; }
+
+            if (editId) {
+                const idx = scheduleData.findIndex(item => item.id === editId);
+                if (idx !== -1) {
+                    scheduleData[idx] = { ...scheduleData[idx], id: editId, day, time, room, course, instructor, note, type };
+                    showToast('แก้ไขข้อมูลตารางเรียนเรียบร้อยแล้ว', 'success');
+                }
+            } else {
+                const newItem = {
+                    id: 'sch-' + Date.now(),
+                    day, time, room, course, instructor, note, type
+                };
+                scheduleData.push(newItem);
+                showToast('เพิ่มรายวิชาลงในตารางเรียบร้อยแล้ว', 'success');
+            }
+
+            saveData(true);
+            resetAdminForm();
+            refreshAllViews();
+        }
+
+        function editScheduleItem(id) {
+            if (!requireStaffAccess()) return;
+            const item = scheduleData.find(x => x.id === id);
+            if (!item) return;
+
+            switchTab('admin');
+            document.getElementById('edit-id').value = item.id;
+            document.getElementById('form-day').value = item.day;
+            document.getElementById('form-time').value = item.time;
+
+            const standardRooms = ['NCB 206', 'NCB 207', 'NCB 208', 'NCB 209', 'NCB 208/1', 'KLB 301', 'DS1 ชั้น 5'];
+            if (standardRooms.includes(item.room)) {
+                document.getElementById('form-room').value = item.room;
+                toggleCustomRoomInput();
+            } else {
+                document.getElementById('form-room').value = 'CUSTOM';
+                toggleCustomRoomInput();
+                document.getElementById('form-custom-room').value = item.room;
+            }
+
+            document.getElementById('form-type').value = item.type || 'regular';
+            document.getElementById('form-course').value = item.course;
+            document.getElementById('form-instructor').value = item.instructor;
+            document.getElementById('form-note').value = item.note || '';
+
+            document.getElementById('form-title').innerHTML = `
+                <i data-lucide="edit-3" class="w-5 h-5 text-amber-500"></i>
+                <span>กำลังแก้ไขรายการ (${item.room})</span>
+            `;
+            lucide.createIcons();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function quickAddFromMatrix(day, time, room) {
+            if (!requireStaffAccess()) return;
+            switchTab('admin');
+            resetAdminForm();
+            document.getElementById('form-day').value = day;
+            document.getElementById('form-time').value = time;
+            document.getElementById('form-room').value = room;
+            toggleCustomRoomInput();
+            document.getElementById('form-course').focus();
+            showToast(`เลือกช่อง วัน${day} (${time}) ห้อง ${room} แล้ว กรอกรายละเอียดได้เลย`, 'info');
+        }
+
+        function deleteScheduleItem(id) {
+            if (!requireStaffAccess()) return;
+            scheduleData = scheduleData.filter(item => item.id !== id);
+            saveData(true);
+            refreshAllViews();
+            showToast('ลบรายการออกจากตารางเรียบร้อยแล้ว', 'success');
+        }
+
+        function resetAdminForm() {
+            document.getElementById('schedule-form').reset();
+            document.getElementById('edit-id').value = '';
+            toggleCustomRoomInput();
+            document.getElementById('form-title').innerHTML = `
+                <i data-lucide="plus-circle" class="w-5 h-5 text-brand-600"></i>
+                <span>เพิ่ม / แก้ไขข้อมูลการใช้ห้อง</span>
+            `;
+            lucide.createIcons();
+        }
+
+        function renderAdminList() {
+            const tbody = document.getElementById('admin-list-tbody');
+            const query = document.getElementById('admin-search').value.trim().toLowerCase();
+
+            const dayOrder = { 'จันทร์': 1, 'อังคาร': 2, 'พุธ': 3, 'พฤหัสบดี': 4, 'ศุกร์': 5 };
+            const sorted = [...scheduleData].sort((a, b) => {
+                if (dayOrder[a.day] !== dayOrder[b.day]) return dayOrder[a.day] - dayOrder[b.day];
+                if (a.time !== b.time) return a.time.localeCompare(b.time);
+                return a.room.localeCompare(b.room);
+            });
+
+            const filtered = sorted.filter(item => 
+                !query ||
+                item.day.includes(query) ||
+                item.room.toLowerCase().includes(query) ||
+                item.course.toLowerCase().includes(query) ||
+                item.instructor.toLowerCase().includes(query)
+            );
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">ไม่พบข้อมูลที่ตรงกับการค้นหา</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(item => `
+                <tr class="hover:bg-slate-50 transition">
+                    <td class="py-3 px-3 whitespace-nowrap">
+                        <span class="font-heading font-semibold text-slate-800">วัน${item.day}</span>
+                        <div class="text-xs text-slate-500">${item.time} น.</div>
+                    </td>
+                    <td class="py-3 px-3 whitespace-nowrap">
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-heading font-semibold ${
+                            MAIN_ROOMS.includes(item.room) ? 'bg-blue-50 text-brand-700' : 'bg-indigo-50 text-indigo-700'
+                        }">
+                            ${item.room}
+                        </span>
+                    </td>
+                    <td class="py-3 px-3">
+                        <div class="font-medium text-slate-900">${item.course}</div>
+                        ${item.type === 'temp' ? '<span class="inline-block text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">จองชั่วคราว</span>' : ''}
+                        ${item.note ? `<div class="text-xs text-slate-500">${item.note}</div>` : ''}
+                    </td>
+                    <td class="py-3 px-3 text-slate-600 text-xs">${item.instructor}</td>
+                    <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
+                        <button onclick="editScheduleItem('${item.id}')" class="p-1.5 text-slate-500 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition cursor-pointer" title="แก้ไข">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="deleteScheduleItem('${item.id}')" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer" title="ลบรายการ">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // ==========================================
+        // 9. QUICK BOOKING & RESET MODALS
+        // ==========================================
+        function openQuickBookModal(room) {
+            document.getElementById('qb-room').value = room;
+            document.getElementById('qb-room-display').textContent = room;
+            document.getElementById('qb-slot-display').textContent = `วัน${selectedDay} เวลา ${selectedTime} น.`;
+            document.getElementById('qb-course').value = '';
+            document.getElementById('qb-instructor').value = '';
+            const modal = document.getElementById('quick-book-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeQuickBookModal() {
+            const modal = document.getElementById('quick-book-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function submitQuickBook(e) {
+            e.preventDefault();
+            if (!requireStaffAccess()) return;
+            const room = document.getElementById('qb-room').value;
+            const course = document.getElementById('qb-course').value.trim();
+            const instructor = document.getElementById('qb-instructor').value.trim();
+
+            const conflict = scheduleData.some(item => item.day === selectedDay && item.time === selectedTime && item.room === room);
+            if (conflict) { closeQuickBookModal(); showToast(`ห้อง ${room} มีตารางใช้งานแล้วในช่วงเวลานี้`, 'error'); return; }
+
+            scheduleData.push({
+                id: 'temp-' + Date.now(),
+                day: selectedDay,
+                time: selectedTime,
+                room,
+                course,
+                instructor,
+                note: 'จองชั่วคราวผ่านระบบ',
+                type: 'temp'
+            });
+
+            saveData(true);
+            closeQuickBookModal();
+            refreshAllViews();
+            showToast(`จองห้อง ${room} วัน${selectedDay} (${selectedTime}) สำเร็จ!`, 'success');
+        }
+
+        function openResetConfirmModal() {
+            if (!requireStaffAccess()) return;
+            const modal = document.getElementById('reset-confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeResetConfirmModal() {
+            const modal = document.getElementById('reset-confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmResetData() {
+            if (!requireStaffAccess()) return;
+            scheduleData = JSON.parse(JSON.stringify(INITIAL_SCHEDULE));
+            saveData(true);
+            closeResetConfirmModal();
+            resetAdminForm();
+            refreshAllViews();
+            showToast('รีเซ็ตข้อมูลกลับเป็นตารางต้นฉบับ 2/2569 เรียบร้อยแล้ว', 'success');
+        }
+
+        // ==========================================
+        // 10. EXPORT / IMPORT JSON & CSV
+        // ==========================================
+        function exportDataJSON() {
+            if (!requireStaffAccess()) return;
+            const dataStr = JSON.stringify(scheduleData, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `edtech_schedule_2569_${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('ดาวน์โหลดไฟล์สำรองข้อมูล JSON เรียบร้อยแล้ว', 'success');
+        }
+
+        function exportDataCSV() {
+            if (!requireStaffAccess()) return;
+            const headers = ['วัน', 'ช่วงเวลา', 'ห้องเรียน', 'กระบวนวิชา', 'อาจารย์ผู้สอน', 'หมายเหตุ', 'ประเภท'];
+            const rows = scheduleData.map(item => [
+                item.day,
+                item.time,
+                item.room,
+                `"${(item.course || '').replace(/"/g, '""')}"`,
+                `"${(item.instructor || '').replace(/"/g, '""')}"`,
+                `"${(item.note || '').replace(/"/g, '""')}"`,
+                item.type === 'temp' ? 'จองชั่วคราว' : 'ตารางปกติ'
+            ]);
+            const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `edtech_schedule_2569_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('ส่งออกไฟล์ CSV (รองรับภาษาไทยใน Excel) เรียบร้อยแล้ว', 'success');
+        }
+
+        function importDataJSON(event) {
+            if (!requireStaffAccess()) { if (event?.target) event.target.value = ''; return; }
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (Array.isArray(imported)) {
+                        scheduleData = imported;
+                        saveData(true);
+                        refreshAllViews();
+                        showToast(`นำเข้าข้อมูลสำเร็จ จำนวน ${imported.length} รายการ`, 'success');
+                    } else {
+                        showToast('รูปแบบไฟล์ JSON ไม่ถูกต้อง', 'error');
+                    }
+                } catch (err) {
+                    showToast('เกิดข้อผิดพลาดในการอ่านไฟล์ JSON', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        // ==========================================
+        // 11. TOAST NOTIFICATION SYSTEM
+        // ==========================================
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const styles = {
+                success: 'bg-emerald-600 text-white border-emerald-700',
+                error: 'bg-rose-600 text-white border-rose-700',
+                info: 'bg-slate-800 text-white border-slate-900'
+            };
+            const icons = {
+                success: 'check-circle-2',
+                error: 'alert-circle',
+                info: 'info'
+            };
+
+            toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium ${styles[type] || styles.info}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i>
+                <span class="flex-1">${message}</span>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(100%)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // Initialize when DOM is ready
+        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+    </script>
+</body>
+</html>
